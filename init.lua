@@ -91,7 +91,7 @@ vim.g.mapleader = ' '
 vim.g.maplocalleader = ' '
 
 -- Set to true if you have a Nerd Font installed and selected in the terminal
-vim.g.have_nerd_font = false
+vim.g.have_nerd_font = true
 
 -- [[ Setting options ]]
 -- See `:help vim.opt`
@@ -100,6 +100,7 @@ vim.g.have_nerd_font = false
 
 -- Make line numbers default
 vim.opt.number = true
+vim.opt.relativenumber = true
 -- You can also add relative line numbers, to help with jumping.
 --  Experiment for yourself to see if you like it!
 -- vim.opt.relativenumber = true
@@ -166,6 +167,9 @@ vim.keymap.set('n', '<Esc>', '<cmd>nohlsearch<CR>')
 -- Diagnostic keymaps
 vim.keymap.set('n', '<leader>q', vim.diagnostic.setloclist, { desc = 'Open diagnostic [Q]uickfix list' })
 
+-- Nvim Tree navegacion
+vim.keymap.set('n', '<leader>e', ':NvimTreeToggle<CR>', { silent = true })
+
 -- Exit terminal mode in the builtin terminal with a shortcut that is a bit easier
 -- for people to discover. Otherwise, you normally need to press <C-\><C-n>, which
 -- is not what someone will guess without a bit more experience.
@@ -189,6 +193,16 @@ vim.keymap.set('n', '<C-l>', '<C-w><C-l>', { desc = 'Move focus to the right win
 vim.keymap.set('n', '<C-j>', '<C-w><C-j>', { desc = 'Move focus to the lower window' })
 vim.keymap.set('n', '<C-k>', '<C-w><C-k>', { desc = 'Move focus to the upper window' })
 
+-- Acciones inteligentes de Obsidian
+vim.keymap.set('n', '<cr>', function()
+  if require('obsidian').util.smart_action() then
+    return
+  else
+    -- Si no es una acción de obsidian, que actúe como Enter normal
+    return '<cr>'
+  end
+end, { desc = 'Obsidian Smart Action', buffer = true, expr = true })
+
 -- [[ Basic Autocommands ]]
 --  See `:help lua-guide-autocommands`
 
@@ -200,6 +214,18 @@ vim.api.nvim_create_autocmd('TextYankPost', {
   group = vim.api.nvim_create_augroup('kickstart-highlight-yank', { clear = true }),
   callback = function()
     vim.highlight.on_yank()
+  end,
+})
+
+local obsidian_group = vim.api.nvim_create_augroup('ObsidianSetup', { clear = true })
+
+vim.api.nvim_create_autocmd('FileType', {
+  group = obsidian_group,
+  pattern = { 'markdown' },
+  callback = function()
+    vim.opt_local.conceallevel = 2
+    vim.treesitter.start()
+    vim.opt_local.wrap = false
   end,
 })
 
@@ -226,10 +252,12 @@ vim.opt.rtp:prepend(lazypath)
 --    :Lazy update
 --
 -- NOTE: Here is where you install your plugins.
+-- require('lazy').setup 'plugins'
 require('lazy').setup({
   -- NOTE: Plugins can be added with a link (or for a github repo: 'owner/repo' link).
   'tpope/vim-sleuth', -- Detect tabstop and shiftwidth automatically
-
+  'rebelot/kanagawa.nvim',
+  'norcalli/nvim-colorizer.lua',
   -- NOTE: Plugins can also be added by using a table,
   -- with the first argument being the link and the following
   -- keys can be used to configure plugin behavior/loading/etc.
@@ -252,6 +280,8 @@ require('lazy').setup({
   -- options to `gitsigns.nvim`.
   --
   -- See `:help gitsigns` to understand what the configuration keys do
+  --
+  --
   { -- Adds git related signs to the gutter, as well as utilities for managing changes
     'lewis6991/gitsigns.nvim',
     opts = {
@@ -278,6 +308,43 @@ require('lazy').setup({
   --
   -- Then, because we use the `opts` key (recommended), the configuration runs
   -- after the plugin has been loaded as `require(MODULE).setup(opts)`.
+
+  {
+    'lervag/vimtex',
+    lazy = false, -- we don't want to lazy load VimTeX
+    -- tag = "v2.15", -- uncomment to pin to a specific release
+    init = function()
+      -- VimTeX configuration goes here, e.g.
+      vim.g.vimtex_view_method = 'skim'
+    end,
+  },
+
+  {
+    'gbprod/nord.nvim',
+    lazy = false,
+    priority = 1000,
+    config = function()
+      require('nord').setup {}
+      -- vim.cmd.colorscheme 'kanagawa'
+    end,
+  },
+  {
+    'maxmx03/solarized.nvim',
+    lazy = false,
+    priority = 1000,
+    ---@type solarized.config
+    opts = { variant = 'autumn' },
+    config = function(_, opts)
+      vim.o.termguicolors = true
+      vim.o.background = 'dark'
+      require('solarized').setup(opts)
+      vim.cmd.colorscheme 'solarized'
+    end,
+  },
+  { 'rose-pine/neovim', name = 'rose-pine' },
+  install = {
+    colorscheme = { 'nord' },
+  },
 
   { -- Useful plugin to show you pending keybinds.
     'folke/which-key.nvim',
@@ -445,6 +512,21 @@ require('lazy').setup({
       vim.keymap.set('n', '<leader>sn', function()
         builtin.find_files { cwd = vim.fn.stdpath 'config' }
       end, { desc = '[S]earch [N]eovim files' })
+    end,
+  },
+
+  {
+    'nvim-tree/nvim-tree.lua',
+    dependencies = { 'nvim-tree/nvim-web-devicons' },
+    config = function()
+      require('nvim-tree').setup {}
+      -- Open nvim-tree on startup
+      --vim.api.nvim_create_autocmd('VimEnter', {
+      --  callback = function()
+      --    require('nvim-tree.api').tree.open()
+      --    vim.cmd 'wincmd p'
+      --  end,
+      --})
     end,
   },
 
@@ -645,6 +727,30 @@ require('lazy').setup({
       --  - settings (table): Override the default settings passed when initializing the server.
       --        For example, to see the options for `lua_ls`, you could go to: https://luals.github.io/wiki/settings/
       local servers = {
+        ruff = {},
+
+        -- Agregamos pyright con ajustes para que no choque con ruff
+        pyright = {
+          settings = {
+            pyright = {
+              -- Usaremos el organizador de imports de Ruff
+              disableOrganizeImports = true,
+            },
+            python = {
+              analysis = {
+                -- Opcional: puedes dejar esto en "openFilesOnly" como tenías en tu health check
+                diagnosticMode = 'openFilesOnly',
+                useLibraryCodeForTypes = true,
+              },
+            },
+          },
+        },
+
+        eslint = {
+          cmd = { 'vscode-eslint-language-server', '--stdio', '--config', 'eslint.config.mjs' },
+          filetypes = { 'javascript', 'javascriptreact', 'javascript.jsx', 'typescript', 'typescriptreact', 'typescript.tsx', 'vue', 'svelte', 'astro' },
+          -- other settings
+        },
         -- clangd = {},
         -- gopls = {},
         -- pyright = {},
@@ -736,17 +842,28 @@ require('lazy').setup({
           lsp_format_opt = 'fallback'
         end
         return {
-          timeout_ms = 500,
+          timeout_ms = 3000,
           lsp_format = lsp_format_opt,
         }
       end,
       formatters_by_ft = {
         lua = { 'stylua' },
+        python = { 'ruff_fix', 'ruff_format', 'ruff_organize_imports' },
+        markdown = { 'prettier', 'markdownlint' },
         -- Conform can also run multiple formatters sequentially
         -- python = { "isort", "black" },
         --
         -- You can use 'stop_after_first' to run the first available formatter from the list
         -- javascript = { "prettierd", "prettier", stop_after_first = true },
+      },
+      formatters = {
+        prettier = {
+          options = {
+            ft_parsers = {
+              markdown = 'markdown',
+            },
+          },
+        },
       },
     },
   },
@@ -787,7 +904,7 @@ require('lazy').setup({
       'hrsh7th/cmp-nvim-lsp',
       'hrsh7th/cmp-path',
       'hrsh7th/cmp-path',
-      'htsh7th/cmp-nvim-lsp-signature-help',
+      'hrsh7th/cmp-nvim-lsp-signature-help',
     },
     config = function()
       -- See `:help cmp`
@@ -870,26 +987,11 @@ require('lazy').setup({
     end,
   },
 
-  { -- You can easily change to a different colorscheme.
-    -- Change the name of the colorscheme plugin below, and then
-    -- change the command in the config to whatever the name of that colorscheme is.
-    --
-    -- If you want to see what colorschemes are already installed, you can use `:Telescope colorscheme`.
+  {
     'folke/tokyonight.nvim',
-    priority = 1000, -- Make sure to load this before all the other start plugins.
-    config = function()
-      ---@diagnostic disable-next-line: missing-fields
-      require('tokyonight').setup {
-        styles = {
-          comments = { italic = false }, -- Disable italics in comments
-        },
-      }
-
-      -- Load the colorscheme here.
-      -- Like many other themes, this one has different styles, and you could load
-      -- any other, such as 'tokyonight-storm', 'tokyonight-moon', or 'tokyonight-day'.
-      vim.cmd.colorscheme 'tokyonight-night'
-    end,
+    lazy = false,
+    priority = 1000,
+    opts = {},
   },
 
   -- Highlight todo, notes, etc in comments
@@ -932,6 +1034,23 @@ require('lazy').setup({
       --  Check out: https://github.com/echasnovski/mini.nvim
     end,
   },
+  {
+    'andythigpen/nvim-coverage',
+    dependencies = 'nvim-lua/plenary.nvim',
+    config = function()
+      require('coverage').setup {
+        auto_reload = true, -- Automatically refreshes when coverage.json updates
+        highlights = {
+          covered = { fg = '#00FF00' }, -- Green for covered lines
+          uncovered = { fg = '#FF0000' }, -- Red for uncovered lines
+        },
+        signs = {
+          covered = { text = '✔' },
+          uncovered = { text = '✘' },
+        },
+      }
+    end,
+  },
   { -- Highlight, edit, and navigate code
     'nvim-treesitter/nvim-treesitter',
     build = ':TSUpdate',
@@ -947,16 +1066,262 @@ require('lazy').setup({
         --  If you are experiencing weird indenting issues, add the language to
         --  the list of additional_vim_regex_highlighting and disabled languages for indent.
         additional_vim_regex_highlighting = { 'ruby' },
+        disable = { 'latex' },
       },
       indent = { enable = true, disable = { 'ruby' } },
     },
     -- There are additional nvim-treesitter modules that you can use to interact
     -- with nvim-treesitter. You should go explore a few and see what interests you:
-    --
-    --    - Incremental selection: Included, see `:help nvim-treesitter-incremental-selection-mod`
-    --    - Show your current context: https://github.com/nvim-treesitter/nvim-treesitter-context
-    --    - Treesitter + textobjects: https://github.com/nvim-treesitter/nvim-treesitter-textobjects
+
+    {
+      'yetone/avante.nvim',
+      -- if you want to build from source then do `make BUILD_FROM_SOURCE=true`
+      -- ⚠️ must add this setting! ! !
+      build = vim.fn.has 'win32' ~= 0 and 'powershell -ExecutionPolicy Bypass -File Build.ps1 -BuildFromSource false' or 'make',
+      event = 'VeryLazy',
+      version = false, -- Never set this value to "*"! Never!
+      ---@module 'avante'
+      ---@type avante.Config
+      opts = {
+        -- add any opts here
+        -- this file can contain specific instructions for your project
+        instructions_file = 'avante.md',
+        -- for example
+        provider = 'gemini',
+        providers = {
+          claude = {
+            endpoint = 'https://api.anthropic.com',
+            model = 'claude-sonnet-4-20250514',
+            timeout = 30000, -- Timeout in milliseconds
+            extra_request_body = {
+              temperature = 0.75,
+              max_tokens = 20480,
+            },
+          },
+          gemini = {
+            model = 'gemini-3-flash-preview', -- O "gemini-3-flash-preview" según disponibilidad
+            max_tokens = 8192,
+            temperature = 0,
+          },
+          moonshot = {
+            endpoint = 'https://api.moonshot.ai/v1',
+            model = 'kimi-k2-0711-preview',
+            timeout = 30000, -- Timeout in milliseconds
+            extra_request_body = {
+              temperature = 0.75,
+              max_tokens = 32768,
+            },
+          },
+        },
+      },
+      dependencies = {
+        'nvim-lua/plenary.nvim',
+        'MunifTanjim/nui.nvim',
+        --- The below dependencies are optional,
+        'nvim-mini/mini.pick', -- for file_selector provider mini.pick
+        'nvim-telescope/telescope.nvim', -- for file_selector provider telescope
+        'hrsh7th/nvim-cmp', -- autocompletion for avante commands and mentions
+        'ibhagwan/fzf-lua', -- for file_selector provider fzf
+        'stevearc/dressing.nvim', -- for input provider dressing
+        'folke/snacks.nvim', -- for input provider snacks
+        'nvim-tree/nvim-web-devicons', -- or echasnovski/mini.icons
+        'zbirenbaum/copilot.lua', -- for providers='copilot'
+        {
+          -- support for image pasting
+          'HakonHarnes/img-clip.nvim',
+          event = 'VeryLazy',
+          opts = {
+            -- recommended settings
+            default = {
+              embed_image_as_base64 = false,
+              prompt_for_file_name = false,
+              drag_and_drop = {
+                insert_mode = true,
+              },
+              -- required for Windows users
+              use_absolute_path = true,
+            },
+          },
+        },
+        {
+          -- Make sure to set this up properly if you have lazy=true
+          'MeanderingProgrammer/render-markdown.nvim',
+          opts = {
+            file_types = { 'markdown', 'Avante' },
+          },
+          ft = { 'markdown', 'Avante' },
+        },
+      },
+    },
+    {
+      'supermaven-inc/supermaven-nvim',
+      config = function()
+        require('supermaven-nvim').setup {}
+      end,
+    },
+    {
+      'obsidian-nvim/obsidian.nvim',
+      version = '*', -- Importante para capturar los fixes del fork
+      lazy = true,
+      ft = 'markdown', -- Solo cargar cuando abres markdown
+      cmd = 'Obsidian',
+      dependencies = {
+        'nvim-lua/plenary.nvim',
+        'nvim-telescope/telescope.nvim',
+        'nvim-treesitter/nvim-treesitter', -- Recomendado para mejores highlights
+      },
+      keys = {
+        { '<leader>os', '<cmd>Obsidian search<cr>', desc = 'Obsidian Search Content' },
+        { '<leader>on', '<cmd>Obsidian quick_switch<cr>', desc = 'Obsidian Quick Switch' },
+        { '<leader>od', '<cmd>Obsidian today<cr>', desc = "Obsidian Today's Note" },
+        { '<leader>ob', '<cmd>Obsidian backlinks<cr>', desc = 'Obsidian Backlinks' },
+        { '<leader>ot', '<cmd>Obsidian tags<cr>', desc = 'Obsidian Tags' },
+      },
+      opts = {
+        workspaces = {
+          {
+            name = 'Personal',
+            path = '/Users/nicolasnuckell/Library/Mobile Documents/iCloud~md~obsidian/Documents/Notas/',
+          },
+          {
+            name = 'ActiveIT',
+            path = '/Users/nicolasnuckell/Library/Mobile Documents/iCloud~md~obsidian/Documents/ActiveIT/',
+          },
+        },
+        -- 1. Configuración de Interfaz (UI)
+        ui = {
+          enable = false,
+          update_debounce = 200,
+          -- Caracteres modernos para checkboxes y bullets
+          bullets = { char = '•', hl_group = 'ObsidianBullet' },
+        },
+
+        checkboxes = {
+          [' '] = { char = '󰄱', hl_group = 'ObsidianTodo' },
+          ['x'] = { char = '', hl_group = 'ObsidianDone' },
+          ['>'] = { char = '󰒲', hl_group = 'ObsidianRightArrow' },
+          ['~'] = { char = '󰰱', hl_group = 'ObsidianTilde' },
+        },
+        -- 2. Picker y Búsqueda (Simplificado en el fork)
+        picker = {
+          name = 'telescope.nvim',
+          mappings = {
+            -- Crear nota nueva directamente desde el picker de búsqueda
+            new = '<C-x>',
+            insert_link = '<C-l>',
+          },
+        },
+
+        -- 3. Manejo de Notas y Naming
+        -- Esto evita problemas de sincronización con iCloud al evitar nombres raros
+        notes_subdir = '00-Inbox', -- Opcional: envía notas nuevas a una bandeja de entrada
+        new_notes_location = 'notes_subdir',
+        legacy_commands = false,
+
+        note_id_func = function(title)
+          -- Si hay título, lo usamos limpiando caracteres raros
+          -- Si no, usamos un timestamp (estilo Zettelkasten)
+          if title ~= nil then
+            return title:gsub(' ', '-'):gsub('[^A-Za-z0-9-]', ''):lower()
+          else
+            return tostring(os.time())
+          end
+        end,
+
+        -- 4. Power User: Automatización de Frontmatter
+        frontmatter = {
+          func = function(note)
+            local out = { id = note.id, aliases = note.aliases, tags = note.tags }
+            if note.metadata ~= nil and not vim.tbl_isempty(note.metadata) then
+              for k, v in pairs(note.metadata) do
+                out[k] = v
+              end
+            end
+            return out
+          end,
+          -- Opcional: puedes definir si quieres que el plugin maneje el frontmatter
+          disable_frontmatter_updates = false,
+        },
+
+        -- 5. Completado
+        completion = {
+          nvim_cmp = true,
+          min_chars = 2,
+        },
+      },
+    },
   },
+  {
+    'MeanderingProgrammer/render-markdown.nvim',
+    dependencies = {
+      'nvim-treesitter/nvim-treesitter',
+      'nvim-tree/nvim-web-devicons', -- Recomiendo este para iconos de Obsidian
+    },
+    ---@module 'render-markdown'
+    ---@type render.md.UserConfig
+    opts = {
+      -- Configuración optimizada para WezTerm y Neovim 2026
+      render_modes = { 'n', 'c' },
+
+      heading = {
+        sign = false, -- Limpio para la terminal
+        icons = { '󰲡 ', '󰲣 ', '󰲥 ', '󰲧 ', '󰲩 ', '󰲫 ' },
+        backgrounds = {
+          'RenderMarkdownH1Bg',
+          'RenderMarkdownH2Bg',
+          'RenderMarkdownH3Bg',
+        },
+      },
+
+      -- SOLUCIÓN A TABLAS: Estilo que no se rompe con el line-height de WezTerm
+      pipe_table = {
+        enabled = true,
+        render_modes = false,
+        preset = 'double',
+        cell = 'padded',
+        cell_offset = function()
+          return 0
+        end,
+        padding = 1,
+        min_width = 0,
+        border_enabled = true,
+        border_virtual = false,
+        alignment_indicator = '━',
+        head = 'RenderMarkdownTableHead',
+        row = 'RenderMarkdownTableRow',
+        filler = 'RenderMarkdownTableFill',
+        style = 'full',
+      },
+      -- Callouts idénticos a los de la App de Obsidian
+      callout = {
+        note = { raw = '[!NOTE]', rendered = '󰋽 Note', highlight = 'RenderMarkdownInfo' },
+        tip = { raw = '[!TIP]', rendered = '󰌶 Tip', highlight = 'RenderMarkdownSuccess' },
+        important = { raw = '[!IMPORTANT]', rendered = '󰅒 Important', highlight = 'RenderMarkdownHint' },
+        warning = { raw = '[!WARNING]', rendered = '󰀪 Warning', highlight = 'RenderMarkdownWarn' },
+        todo = { raw = '[!TODO]', rendered = '󰗡 Todo', highlight = 'RenderMarkdownInfo' },
+      },
+
+      -- Sincronización con tus estados de obsidian.nvim
+      checkbox = {
+        enabled = true,
+        unchecked = { char = '󰄱', highlight = 'RenderMarkdownTodo' },
+        checked = { char = '', highlight = 'RenderMarkdownDone' },
+        custom = {
+          todo = { raw = '[>]', rendered = '󰒲', highlight = 'RenderMarkdownRightArrow' },
+          pending = { raw = '[~]', rendered = '󰰱', highlight = 'RenderMarkdownTilde' },
+        },
+      },
+
+      -- Estética general
+      bullet = {
+        right_pad = 1,
+      },
+    },
+  },
+  --
+  --    - Incremental selection: Included, see `:help nvim-treesitter-incremental-selection-mod`
+  --    - Show your current context: https://github.com/nvim-treesitter/nvim-treesitter-context
+  --    - Treesitter + textobjects: https://github.com/nvim-treesitter/nvim-treesitter-textobjects
 
   -- The following comments only work if you have downloaded the kickstart repo, not just copy pasted the
   -- init.lua. If you want these files, they are in the repository, so you can just download them and
@@ -978,8 +1343,7 @@ require('lazy').setup({
   --    This is the easiest way to modularize your config.
   --
   --  Uncomment the following line and add your plugins to `lua/custom/plugins/*.lua` to get going.
-  -- { import = 'custom.plugins' },
-  --
+  -- { import = 'plugins' },
   -- For additional information with loading, sourcing and examples see `:help lazy.nvim-🔌-plugin-spec`
   -- Or use telescope!
   -- In normal mode type `<space>sh` then write `lazy.nvim-plugin`
